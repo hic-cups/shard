@@ -1,0 +1,62 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'dev.shard'
+version = '0.1.0'
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+
+repositories { mavenCentral(); google() }
+
+sourceSets { stubs }
+configurations { aar }
+
+dependencies {
+    implementation files(layout.buildDirectory.file('libs/shard-android-stubs.jar')) { builtBy 'stubsJar' }
+    aar('androidx.test:monitor:1.8.0@aar') { transitive = false }
+    aar('androidx.tracing:tracing:1.1.0@aar') { transitive = false }
+    implementation files(layout.buildDirectory.dir('aar-libs').map { d -> fileTree(d) }) { builtBy 'extractAars' }
+    implementation 'org.robolectric:robolectric:4.18.1'
+    implementation 'junit:junit:4.13.2'
+    compileOnly files('deps/android/android-all-instrumented-15-robolectric-14663667-2-i7.jar')
+    implementation 'de.femtopedia.dex2jar:dex-translator:2.4.39'
+    implementation 'net.java.dev.jna:jna-platform:5.19.1'
+    // WebView backend: JavaFX WebKit rendered offscreen (dev.shard.web)
+    ['base', 'graphics', 'controls', 'media', 'web'].each { m ->
+        implementation "org.openjfx:javafx-${m}:21.0.5:win"
+    }
+    implementation 'org.ow2.asm:asm:9.8'
+    implementation 'org.ow2.asm:asm-commons:9.8'
+    implementation 'org.ow2.asm:asm-tree:9.8'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+application {
+    mainClass = 'dev.shard.Shard'
+    applicationName = 'shard'
+}
+
+tasks.register('printCp') { doLast { println sourceSets.main.runtimeClasspath.asPath } }
+
+tasks.register('extractAars') {
+    def outDir = layout.buildDirectory.dir('aar-libs')
+    inputs.files(configurations.aar)
+    outputs.dir(outDir)
+    doLast {
+        def out = outDir.get().asFile
+        out.mkdirs()
+        configurations.aar.resolvedConfiguration.resolvedArtifacts.each { a ->
+            def tree = zipTree(a.file).matching { include 'classes.jar' }
+            tree.each { f -> java.nio.file.Files.copy(f.toPath(), new File(out, a.name + '-' + a.moduleVersion.id.version + '.jar').toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        }
+    }
+}
+
+tasks.register('stubsJar', Jar) {
+    from sourceSets.stubs.output
+    archiveFileName = 'shard-android-stubs.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+}
